@@ -10,45 +10,129 @@ const DiscoveryQuery = z.object({
   target:z.number().int().min(1).max(100).default(20)
 });
 export type DiscoveryInput = z.input<typeof DiscoveryQuery>;
-export type BusinessCandidate = {name:string;website:string;source:string;sourceUrl:string;industry:string;country:string;city:string};
+export type BusinessCandidate = {
+  name: string;
+  website: string;
+  source: string;
+  sourceUrl: string;
+  summary?: string;
+  industry: string;
+  country: string;
+  city: string;
+};
 export interface DiscoveryProvider { search(input:DiscoveryInput):Promise<BusinessCandidate[]> }
+const DIRECTORY_DOMAINS = [
+  "google.com",
+  "yelp.com",
+  "houzz.com",
+  "facebook.com",
+  "instagram.com",
+  "linkedin.com",
+  "tripadvisor.com",
+  "clutch.co",
+  "yellowpages.com",
+  "pinterest.com",
+  "wikipedia.org",
+  "youtube.com",
+];
 const directory = /(^|\.)(google|yelp|houzz|facebook|instagram|linkedin|tripadvisor|clutch|yellowpages|pinterest|wikipedia|youtube)\./i;
+const cleanText = (value: string, maxLength: number) =>
+  load(value, null, false).text().trim().replace(/\s+/g, " ").slice(0, maxLength);
 
-export class BraveSearchProvider implements DiscoveryProvider {
+export class TavilySearchProvider implements DiscoveryProvider {
   constructor(private readonly apiKey:string) {}
   async search(input:DiscoveryInput) {
     const query=DiscoveryQuery.parse(input);
-    const terms=[query.businessName,query.industry,query.city,query.country,"official website"].filter(Boolean).join(" ");
+    const terms=[query.businessName,query.industry,query.city,query.country,"official website"]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g," ")
+      .trim()
+      .slice(0,1400);
     const businesses = new Map<string,BusinessCandidate>();
-    const pageSize=Math.min(20,query.target);
-    for(let page=0;page<10 && businesses.size<query.target;page++) {
-      const endpoint=new URL("https://api.search.brave.com/res/v1/web/search");
-      endpoint.search=new URLSearchParams({q:terms,count:String(pageSize),offset:String(page),safesearch:"moderate",text_decorations:"false"}).toString();
-      const res=await fetch(endpoint,{headers:{"Accept":"application/json","X-Subscription-Token":this.apiKey},signal:AbortSignal.timeout(9000),redirect:"error"});
-      if(!res.ok) throw new Error("Brave Search returned HTTP "+res.status+". Check the subscription and quota.");
-      const payload=await res.json();
-      const results:unknown[]=payload.web?.results ?? [];
+    const maxPasses=Math.min(5,Math.ceil(query.target/20));
+    for(let pass=0;pass<maxPasses && businesses.size<query.target;pass++) {
+      const batchSize=Math.min(20,query.target-businesses.size);
+      const excludeDomains=[...DIRECTORY_DOMAINS,...businesses.keys()].slice(0,150);
+      let res:Response;
+      try {
+        res=await fetch("https://api.tavily.com/search",{
+          method:"POST",
+          headers:{
+            "Accept":"application/json",
+            "Content-Type":"application/json",
+            "Authorization":"Bearer "+this.apiKey,
+          },
+          body:JSON.stringify({
+            query:terms,
+            topic:"general",
+            search_depth:"basic",
+            max_results:batchSize,
+            include_answer:false,
+            include_raw_content:false,
+            include_images:false,
+            exclude_domains:excludeDomains,
+          }),
+          signal:AbortSignal.timeout(15000),
+          redirect:"error",
+        });
+      } catch {
+        throw new Error("Tavily Search could not be reached. Check the network and try again.");
+      }
+      if(!res.ok) {
+        if(res.status===401 || res.status===403) {
+          throw new Error("Tavily authentication failed. Check TAVILY_API_KEY and quota.");
+        }
+        if(res.status===429) {
+          throw new Error("Tavily rate limit reached (HTTP 429). Try again shortly.");
+        }
+        if(res.status===432 || res.status===433) {
+          throw new Error("Tavily plan or usage limit reached (HTTP "+res.status+"). Check your Tavily quota.");
+        }
+        throw new Error("Tavily Search returned HTTP "+res.status+". Check the query and quota.");
+      }
+      const payload=await res.json().catch(()=>null) as {results?:unknown}|null;
+      if(!payload || !Array.isArray(payload.results)) {
+        throw new Error("Tavily Search returned an invalid response.");
+      }
+      const results=payload.results;
+      let addedThisPass=0;
       for (const item of results) {
-        const parsed=z.object({url:z.string().max(4000),title:z.string().max(2000)}).safeParse(item);
+        const parsed=z.object({
+          url:z.string().max(4000),
+          title:z.string().max(2000),
+          content:z.string().max(5000).optional(),
+        }).safeParse(item);
         if (!parsed.success) continue;
         try {
           const url=publicUrl(parsed.data.url);
           const domain=url.hostname.toLowerCase().replace(/^www\./,"");
           if(directory.test(domain) || businesses.has(domain)) continue;
-          const name=load(parsed.data.title,null,false).text().trim().slice(0,180);
+          const name=cleanText(parsed.data.title,180);
           if(!name) continue;
-          businesses.set(domain,{name,website:url.origin,source:"Brave Search",sourceUrl:url.href,industry:query.industry,country:query.country,city:query.city ?? ""});
+          const summary=parsed.data.content ? cleanText(parsed.data.content,400) : "";
+          businesses.set(domain,{
+            name,
+            website:url.origin,
+            source:"Tavily Search",
+            sourceUrl:url.href,
+            ...(summary ? {summary} : {}),
+            industry:query.industry,
+            country:query.country,
+            city:query.city ?? "",
+          });
+          addedThisPass++;
           if(businesses.size>=query.target) break;
-        } catch { /* Ignore malformed result URLs. */ }
+        } catch { /* Ignore malformed or restricted result URLs. */ }
       }
-      if (!payload.query?.more_results_available || !results.length) break;
+      if (!results.length || addedThisPass===0 || results.length<batchSize) break;
     }
     return [...businesses.values()];
   }
 }
-export function discoverBusinesses(input:DiscoveryInput, key=process.env.BRAVE_SEARCH_API_KEY) {
-  if(!key) throw new Error("Configure a Brave Search API key for discovery or import a CSV.");
-  return new BraveSearchProvider(key).search(input);
+export function discoverBusinesses(input:DiscoveryInput, key=process.env.TAVILY_API_KEY) {
+  if(!key?.trim()) throw new Error("Configure a Tavily API key for discovery or import a CSV.");
+  return new TavilySearchProvider(key.trim()).search(input);
 }
 
 export async function suggestNiche(industry:string,country:string,key=process.env.GEMINI_API_KEY) {

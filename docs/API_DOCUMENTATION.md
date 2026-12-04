@@ -42,8 +42,8 @@ Successful mutations return `{result}`; validation/business-rule errors return `
 
 `POST /api/research` supports:
 
-- `discover`: `industry,country,target` (1–100), optional `city,businessName`; returns sourced candidate sites from configured Brave provider.
-- `saveCandidate`: `candidate` with lead fields; owner-reviewed search candidates never have invented email addresses.
+- `discover`: `industry,country,target` (1–100), optional `city,businessName`; returns sourced candidate sites (with `sourceUrl` and available `summary` details) from the configured Tavily Search provider (`TAVILY_API_KEY`).
+- `saveCandidate`: `candidate` with lead fields; owner-reviewed search candidates never have invented email addresses and keep `websiteStatus` as `Unverified`.
 - `audit`: `leadId`; stores measured website findings and explicit limitations.
 - `contact`: `leadId,auditId,email`; accepts only an address actually recorded in that audit.
 - `verify`: `contactId`; stores DNS/provider findings and provenance. MX routing alone stays Unknown.

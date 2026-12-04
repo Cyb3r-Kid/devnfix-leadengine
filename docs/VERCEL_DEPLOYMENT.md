@@ -33,7 +33,7 @@ Set these in **both** the Vercel project environment and the persistent worker h
 | `WORKER_SECRET` | Web (optional cron) | 32+ random characters for `POST /api/worker` bearer authentication |
 | `SETUP_TOKEN` | Web (empty DB only) | 32+ random characters for first-owner setup on a brand-new empty database |
 | `WORKER_INTERVAL_MS` | Worker (optional) | Polling interval in ms (`1000`–`60000`, default `5000`) |
-| `BRAVE_SEARCH_API_KEY`, `HUNTER_API_KEY`, `PAGESPEED_API_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL` | Web + Worker (optional) | Optional discovery, verification, Lighthouse, niche, and AI reply providers |
+| `TAVILY_API_KEY`, `HUNTER_API_KEY`, `PAGESPEED_API_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL` | Web + Worker (optional) | Optional Tavily business discovery, verification, Lighthouse, niche, and AI reply providers |
 
 ## Gmail OAuth callback verification
 

@@ -23,9 +23,9 @@ describe("workspace configuration safety",()=>{
   vi.stubEnv("APP_ORIGIN","https://workspace.example.org/");expect(productionConfigurationIssues()).not.toEqual([]);
  });
  it("does not expose configured secret values in diagnostics",()=>{
-  vi.stubEnv("GOOGLE_CLIENT_SECRET","hidden-client-secret");vi.stubEnv("VAULT_KEY","invalid-key");
-  const status=configurationStatus();expect(status.configured.googleClientSecret).toBe(true);
-  expect(JSON.stringify(status)).not.toContain("hidden-client-secret");expect(JSON.stringify(status)).not.toContain("invalid-key");
+  vi.stubEnv("GOOGLE_CLIENT_SECRET","hidden-client-secret");vi.stubEnv("VAULT_KEY","invalid-key");vi.stubEnv("TAVILY_API_KEY","tvly-hidden-api-key");
+  const status=configurationStatus();expect(status.configured.googleClientSecret).toBe(true);expect(status.configured.search).toBe(true);
+  expect(JSON.stringify(status)).not.toContain("hidden-client-secret");expect(JSON.stringify(status)).not.toContain("invalid-key");expect(JSON.stringify(status)).not.toContain("tvly-hidden-api-key");
   expect(status.productionIssues).toContain("VAULT_KEY must encode exactly 32 bytes");
  });
  it("surfaces Vercel PostgreSQL requirement and OAuth callback URI cleanly",()=>{

@@ -33,7 +33,7 @@ Restart after environment changes. Never put provider keys in `NEXT_PUBLIC_` var
 
 | Variable | Purpose |
 | --- | --- |
-| `BRAVE_SEARCH_API_KEY` | Licensed online discovery; manual entry/CSV works without it |
+| `TAVILY_API_KEY` | Tavily Search API key for online business discovery; manual entry/CSV works without it |
 | `HUNTER_API_KEY` | Mailbox deliverability assessment; DNS-only checks never establish mailbox validity |
 | `PAGESPEED_API_KEY` | Optional Lighthouse measurements |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional niche suggestions |

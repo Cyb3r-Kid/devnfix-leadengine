@@ -2,9 +2,11 @@
 
 ## Business discovery
 
-Configure `BRAVE_SEARCH_API_KEY` for a Brave Search subscription permitting your intended storage and use. Run searches with an industry and a target country. City, business name and result limit refine the query. Search results represent candidate websites. Check the original result and confirm the business identity, official website and location before approving a prospect. Industry and location on a search candidate come from the query. The application retains the result URL as provenance. CSV and manual entry work offline. [Brave Web Search documentation](https://api-dashboard.search.brave.com/app/documentation/web-search/query)
+Configure `TAVILY_API_KEY` (server-side only; never expose it in `NEXT_PUBLIC_` variables) for Tavily Search API access permitting your intended storage and use. The server calls `POST https://api.tavily.com/search` with `Authorization: Bearer` authentication. Run searches with an industry/category and a target country; city, optional business name, and result target (1–100, fetched in Tavily batches of up to 20) refine the search.
 
-The provider accepts up to 100 candidates per search. Duplicate domains and several large directories are excluded. Site coverage, licensing and API quotas affect the actual result count. A provider error fails the request.
+Search results represent unverified candidate websites with original result URLs and available snippet details—they never invent contact email addresses or mark websites as official automatically. Check the original source URL and confirm business identity, official website, and location before approving or saving a prospect. Industry and location on a search candidate come from the query. Duplicate domains and common social/directory sites are filtered out. CSV import and manual entry continue to work offline. [Tavily Search API documentation](https://docs.tavily.com)
+
+Site coverage, licensing, and API quotas affect the returned candidate count. Missing credentials, provider rate limits, or upstream errors fail the request clearly.
 
 ## Website audits
 

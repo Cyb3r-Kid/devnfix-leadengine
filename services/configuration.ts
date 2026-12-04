@@ -42,7 +42,7 @@ export function configurationStatus() {
       googleClientSecret: !!process.env.GOOGLE_CLIENT_SECRET,
       vaultKey: !!process.env.VAULT_KEY,
       workerSecret: !!process.env.WORKER_SECRET && process.env.WORKER_SECRET.length >= 32,
-      search: !!process.env.BRAVE_SEARCH_API_KEY,
+      search: !!process.env.TAVILY_API_KEY,
       verification: !!process.env.HUNTER_API_KEY,
       openai: !!(process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL),
     },

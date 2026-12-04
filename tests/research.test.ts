@@ -35,21 +35,79 @@ describe("measured website findings",()=>{
   });
 });
 describe("search provider",()=>{
-  const input={industry:"Furniture",country:"United States",city:"Boston",target:3};
-  it("requires provider credentials",()=>{expect(()=>discoverBusinesses(input,"")).toThrow(/CSV/);});
-  it("deduplicates websites across pages and keeps the source",async()=>{
-    const fetcher=vi.fn()
-      .mockResolvedValueOnce(Response.json({web:{results:[{url:"https://studio.example/project",title:"Studio"},{url:"https://www.studio.example/",title:"Duplicate"}]},query:{more_results_available:true}}))
-      .mockResolvedValueOnce(Response.json({web:{results:[{url:"https://workshop.example/work",title:"<b>Workshop</b>"}]}}));
+  const input={industry:"Furniture",country:"United States",city:"Boston",businessName:"Beacon Mill",target:3};
+  it("requires provider credentials",()=>{expect(()=>discoverBusinesses(input,"")).toThrow(/Tavily.*CSV/);});
+  it("calls Tavily POST /search with Bearer auth, filters directories/SSRF URLs, and returns clean details",async()=>{
+    const fetcher=vi.fn().mockResolvedValueOnce(
+      Response.json({
+        results:[
+          {url:"https://www.yelp.com/biz/beacon",title:"Yelp Listing",content:"Directory snippet"},
+          {url:"http://127.0.0.1/admin",title:"Internal",content:"Restricted"},
+          {url:"https://studio.example/project",title:"Beacon <b>Mill</b> Studio",content:"Custom woodworking and <i>furniture</i> studio."},
+          {url:"https://www.studio.example/about",title:"Duplicate Studio",content:"Duplicate domain"},
+          {url:"https://workshop.example/work",title:"Workshop Boston",content:"Showroom and custom tables"},
+        ],
+      })
+    );
     vi.stubGlobal("fetch",fetcher);
-    const candidates=await discoverBusinesses(input,"test-only");
+    const candidates=await discoverBusinesses(input,"tvly-secret-test-key");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [reqUrl,reqInit]=fetcher.mock.calls[0] as [string,RequestInit];
+    expect(reqUrl).toBe("https://api.tavily.com/search");
+    expect(reqInit.method).toBe("POST");
+    expect((reqInit.headers as Record<string,string>).Authorization).toBe("Bearer tvly-secret-test-key");
+    const sentBody=JSON.parse(String(reqInit.body)) as {query:string;max_results:number;exclude_domains:string[];topic:string;search_depth:string};
+    expect(sentBody.topic).toBe("general");
+    expect(sentBody.search_depth).toBe("basic");
+    expect(sentBody.max_results).toBe(3);
+    expect(sentBody.query).toContain("Beacon Mill");
+    expect(sentBody.query).toContain("Furniture");
+    expect(sentBody.query).toContain("Boston");
+    expect(sentBody.query).toContain("United States");
+    expect(sentBody.exclude_domains).toContain("yelp.com");
     expect(candidates).toHaveLength(2);
-    expect(candidates[1]).toMatchObject({name:"Workshop",sourceUrl:"https://workshop.example/work",source:"Brave Search"});
-    expect(fetcher.mock.calls[1][0].searchParams.get("offset")).toBe("1");
+    expect(candidates[0]).toMatchObject({
+      name:"Beacon Mill Studio",
+      website:"https://studio.example",
+      sourceUrl:"https://studio.example/project",
+      source:"Tavily Search",
+      summary:"Custom woodworking and furniture studio.",
+      industry:"Furniture",
+      country:"United States",
+      city:"Boston",
+    });
+    expect(candidates[1]).toMatchObject({
+      name:"Workshop Boston",
+      sourceUrl:"https://workshop.example/work",
+      source:"Tavily Search",
+    });
+    expect(candidates[0]).not.toHaveProperty("email");
   });
-  it("reports provider failures",async()=>{
+  it("batches above 20 candidates using exclude_domains without exceeding Tavily max_results",async()=>{
+    const batch1=Array.from({length:20},(_,i)=>({url:`https://firm${i+1}.example/`,title:`Firm ${i+1}`,content:`Details ${i+1}`}));
+    const batch2=[{url:"https://firm21.example/",title:"Firm 21",content:"Details 21"}];
+    const fetcher=vi.fn()
+      .mockResolvedValueOnce(Response.json({results:batch1}))
+      .mockResolvedValueOnce(Response.json({results:batch2}));
+    vi.stubGlobal("fetch",fetcher);
+    const candidates=await discoverBusinesses({industry:"Architecture",country:"Canada",target:25},"tvly-secret-test-key");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const body1=JSON.parse(String((fetcher.mock.calls[0][1] as RequestInit).body)) as {max_results:number};
+    const body2=JSON.parse(String((fetcher.mock.calls[1][1] as RequestInit).body)) as {max_results:number;exclude_domains:string[]};
+    expect(body1.max_results).toBe(20);
+    expect(body2.max_results).toBe(5);
+    expect(body2.exclude_domains).toContain("firm1.example");
+    expect(candidates).toHaveLength(21);
+  });
+  it("reports provider failures cleanly without leaking API keys",async()=>{
+    vi.stubGlobal("fetch",vi.fn().mockResolvedValue(new Response(null,{status:401})));
+    await expect(discoverBusinesses(input,"tvly-secret-test-key")).rejects.toThrow(/authentication failed/);
     vi.stubGlobal("fetch",vi.fn().mockResolvedValue(new Response(null,{status:429})));
-    await expect(discoverBusinesses(input,"test-only")).rejects.toThrow(/429/);
+    await expect(discoverBusinesses(input,"tvly-secret-test-key")).rejects.toThrow(/429/);
+    vi.stubGlobal("fetch",vi.fn().mockResolvedValue(new Response(null,{status:432})));
+    await expect(discoverBusinesses(input,"tvly-secret-test-key")).rejects.toThrow(/432/);
+    vi.stubGlobal("fetch",vi.fn().mockRejectedValue(new Error("socket hang up tvly-secret-test-key")));
+    await expect(discoverBusinesses(input,"tvly-secret-test-key")).rejects.not.toThrow(/tvly-secret-test-key/);
   });
 });
 describe("niche research",()=>{

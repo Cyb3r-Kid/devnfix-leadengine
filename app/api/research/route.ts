@@ -40,6 +40,12 @@ export async function POST(req: Request) {
           { status: 429 }
         );
       }
+      if (input.action === "discover" && !(await allowRequest("discover:" + user.id, 8, 60000))) {
+        return NextResponse.json(
+          { error: "Discovery request limit reached. Try again in one minute." },
+          { status: 429 }
+        );
+      }
       if (isBackgroundWorkerEnabled()) {
         const dedupeKey =
           input.action === "audit"
@@ -61,16 +67,18 @@ export async function POST(req: Request) {
     const safe =
       error instanceof InputError ||
       error instanceof LeaseBusyError ||
-      /^(Configure a Brave|Brave Search returned HTTP|Website (points|exceeds|redirect|lookup)|Choose a public website|This site's robots|Unable to confirm the site's robots|The website (returned|did not)|Another website audit|Check CSV row|Import 1 to 500|Email already belongs)/.test(
+      /^(Configure a Tavily|Tavily |Website (points|exceeds|redirect|lookup)|Choose a public website|This site's robots|Unable to confirm the site's robots|The website (returned|did not)|Another website audit|Check CSV row|Import 1 to 500|Email already belongs)/.test(
         message
       );
+    const status =
+      error instanceof LeaseBusyError ? 409 : /^Tavily rate limit reached/.test(message) ? 429 : 400;
     return NextResponse.json(
       {
         error: safe
           ? message
           : "The operation could not be completed. Check the input and connection, then retry.",
       },
-      { status: error instanceof LeaseBusyError ? 409 : 400 }
+      { status }
     );
   }
 }

@@ -152,6 +152,82 @@ describe("serverless coordination and deployment safety", () => {
     expect(await allowRequest("bucket-reset", 1, 60000)).toBe(false);
   });
 
+  it("enforces Tavily discovery rate limits, keeps saved candidates unverified without contacts, and masks secrets on errors", async () => {
+    vi.stubEnv("TAVILY_API_KEY", "tvly-route-secret-value");
+    const { beginSession } = await import("../services/auth");
+    await beginSession("owner");
+    const { POST } = await import("../app/api/research/route");
+
+    const fetcher = vi.fn().mockImplementation(async () =>
+      Response.json({
+        results: [
+          {
+            url: "https://nordicwood.example/contact",
+            title: "Nordic Wood Studio",
+            content: "Architectural joinery in Oslo",
+          },
+        ],
+      })
+    );
+    vi.stubGlobal("fetch", fetcher);
+
+    const discoverReq = () =>
+      POST(
+        new Request("http://localhost:3000/api/research", {
+          method: "POST",
+          headers: { origin: "http://localhost:3000", host: "localhost:3000", "content-type": "application/json" },
+          body: JSON.stringify({
+            action: "discover",
+            industry: "Joinery",
+            country: "Norway",
+            city: "Oslo",
+            businessName: "Nordic Wood",
+            target: 5,
+          }),
+        })
+      );
+
+    const first = await discoverReq();
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as {
+      candidates: Array<{ name: string; website: string; source: string; sourceUrl: string; summary?: string }>;
+    };
+    expect(firstBody.candidates[0]).toMatchObject({
+      name: "Nordic Wood Studio",
+      website: "https://nordicwood.example",
+      source: "Tavily Search",
+      sourceUrl: "https://nordicwood.example/contact",
+      summary: "Architectural joinery in Oslo",
+    });
+
+    const saveRes = await POST(
+      new Request("http://localhost:3000/api/research", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000", host: "localhost:3000", "content-type": "application/json" },
+        body: JSON.stringify({ action: "saveCandidate", candidate: firstBody.candidates[0] }),
+      })
+    );
+    expect(saveRes.status).toBe(200);
+    const savedLead = await db.businessLead.findFirstOrThrow({ include: { contacts: true, sources: true } });
+    expect(savedLead.websiteStatus).toBe("Unverified");
+    expect(savedLead.contacts).toHaveLength(0);
+    expect(savedLead.sources[0]?.method).toBe("Tavily Search");
+
+    for (let i = 0; i < 7; i++) {
+      expect((await discoverReq()).status).toBe(200);
+    }
+    const discoverLimited = await discoverReq();
+    expect(discoverLimited.status).toBe(429);
+
+    vi.stubEnv("TAVILY_API_KEY", undefined);
+    await db.rateLimitBucket.deleteMany({});
+    const missingKeyRes = await discoverReq();
+    expect(missingKeyRes.status).toBe(400);
+    const missingBody = (await missingKeyRes.json()) as { error: string };
+    expect(missingBody.error).toContain("Tavily");
+    expect(missingBody.error).not.toContain("tvly-");
+  });
+
   it("coordinates concurrent Gmail token refreshes and sync via database leases", async () => {
     vi.stubEnv("APP_MODE", "production");
     vi.stubEnv("EMAIL_SENDING_ENABLED", "true");

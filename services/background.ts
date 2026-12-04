@@ -21,7 +21,7 @@ export type TaskKind =
   | "reply-analyze";
 
 const SAFE_ERROR_PATTERN =
-  /^(Google |Gmail |Invalid |Connect Gmail|Set GOOGLE_|Set APP_ORIGIN|Sign in required|Grant both|Reconnect the Gmail|Local credentials removed|Configure a Brave|Brave Search returned HTTP|Website (points|exceeds|redirect|lookup)|Choose a public website|This site's robots|Unable to confirm the site's robots|The website (returned|did not)|Another website audit|Check CSV row|Import 1 to 500|Email already belongs|This operation is already running)/;
+  /^(Google |Gmail |Invalid |Connect Gmail|Set GOOGLE_|Set APP_ORIGIN|Sign in required|Grant both|Reconnect the Gmail|Local credentials removed|Configure a Tavily|Tavily |Website (points|exceeds|redirect|lookup)|Choose a public website|This site's robots|Unable to confirm the site's robots|The website (returned|did not)|Another website audit|Check CSV row|Import 1 to 500|Email already belongs|This operation is already running)/;
 
 export function safeTaskError(error: unknown): string {
   if (error instanceof InputError || error instanceof OutreachError || error instanceof LeaseBusyError) {

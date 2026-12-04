@@ -25,7 +25,7 @@ export async function runResearch(input:z.infer<typeof researchCommands>){
         return ({candidates});
       }
       case "saveCandidate": {
-        const candidate={...input.candidate,email:"",method:"Brave Search"};
+        const candidate={...input.candidate,email:"",method:"Tavily Search"};
         const lead=await db.$transaction(async t=>{
           const saved=await saveLead(t,candidate);
           await t.auditLog.create({data:{action:"Search candidate reviewed",entityId:saved.id}});
