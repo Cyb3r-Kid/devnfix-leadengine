@@ -1,0 +1,64 @@
+{
+  "name": "devnfix-leadengine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -H localhost",
+    "build": "prisma generate && next build --webpack",
+    "start": "next start -H localhost",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "db:backup": "node scripts/backup.mjs",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
+    "predev": "prisma generate",
+    "pretest": "prisma generate",
+    "worker": "node scripts/worker.mjs"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "@prisma/client": "7.10.1",
+    "@prisma/adapter-libsql": "7.10.1",
+    "@libsql/client": "0.18.0",
+    "zod": "4.6.7",
+    "lucide-react": "1.85.0",
+    "react-hook-form": "7.92.0",
+    "robots-parser": "3.1.2",
+    "ipaddr.js": "2.5.0",
+    "cheerio": "1.2.0",
+    "playwright": "1.65.1",
+    "csv-parse": "7.0.3",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "tailwind-merge": "3.7.2",
+    "dotenv": "18.0.10",
+    "domhandler": "5.0.3"
+  },
+  "devDependencies": {
+    "prisma": "7.10.1",
+    "typescript": "5.9.3",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.6",
+    "vitest": "5.1.2",
+    "@playwright/test": "1.65.1",
+    "@testing-library/react": "16.3.3",
+    "jsdom": "31.0.1",
+    "tailwindcss": "4.3.5",
+    "@tailwindcss/postcss": "4.3.5"
+  },
+  "engines": {
+    "node": ">=24.7.0"
+  },
+  "overrides": {
+    "effect": "3.22.6"
+  }
+}

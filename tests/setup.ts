@@ -1,0 +1,14 @@
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync,mkdirSync} from "node:fs";
+import {resolve} from "node:path";
+import {afterAll} from "vitest";
+mkdirSync("data",{recursive:true});
+const path=resolve("data","test-"+crypto.randomUUID()+".db");
+process.env.DATABASE_URL="file:"+path.replaceAll("\\","/");
+process.env.APP_MODE="demo";
+const sql=new DatabaseSync(path);
+sql.exec(readFileSync("prisma/migrations/202612040001_baseline/migration.sql","utf8"));
+sql.exec(readFileSync("prisma/migrations/202612040002_workflows/migration.sql","utf8"));
+sql.exec(readFileSync("prisma/migrations/202612040003_queue_relation/migration.sql","utf8"));
+sql.close();
+afterAll(async()=>{const {db}=await import("../services/db");await db.$disconnect()});
