@@ -15,7 +15,7 @@ vi.mock("next/headers",()=>({cookies:async()=>({get:()=>undefined})}));
 const transport=vi.fn(async()=>({id:"gmail-1",threadId:"thread-1"}));
 const synchronize=vi.fn(async()=>({added:0}));
 beforeEach(async()=>{
- for(const model of ["SendJob","OutreachRecipient","SentEmail","Approval","EmailVersion","EmailDraft","EmailMessage","Conversation","CampaignLead","Campaign","ConsentRecord","EnrichmentRecord","WebsiteAudit","Contact","LeadSource","FollowUp","Meeting","Deal","BusinessLead","SuppressionRecord","Session","User","Workspace","GmailAccount","AppSettings","AuditLog","Notification","EmailTemplate","PortfolioProject"]){await db.$executeRawUnsafe('DELETE FROM "'+model+'"')}
+ for(const model of ["BackgroundTask","RateLimitBucket","ExecutionLease","SendJob","OutreachRecipient","SentEmail","Approval","EmailVersion","EmailDraft","EmailMessage","Conversation","CampaignLead","Campaign","ConsentRecord","EnrichmentRecord","WebsiteAudit","Contact","LeadSource","FollowUp","Meeting","Deal","BusinessLead","SuppressionRecord","Session","User","Workspace","GmailAccount","AppSettings","AuditLog","Notification","EmailTemplate","PortfolioProject"]){await db.$executeRawUnsafe('DELETE FROM "'+model+'"')}
  await db.workspace.create({data:{id:"local",name:"Test"}});
  await db.user.create({data:{id:"owner",workspaceId:"local",email:"owner@example.org",name:"Owner",password:"unused"}});
  await db.appSettings.create({data:{companyName:"Devnfix",postalAddress:"Test address",countries:"Canada",dailyLimit:50}});

@@ -4,10 +4,10 @@ import {assertOrigin,requireOwner,requireUser} from "../../../services/auth";
 import {workspaceData} from "../../../services/workspace";
 import {invalidateCampaign} from "../../../services/campaigns";
 import {categories} from "../../../services/intelligence";
-import {db} from "../../../services/db";
+import {db,databaseUrl} from "../../../services/db";
 import {importCsv,saveLead,leadInput,url} from "../../../services/prospects";
-import {backup} from "../../../scripts/backup.mjs";
 export const runtime="nodejs";
+export const dynamic="force-dynamic";
 const states=["New","Missing contact","Researching","Contacted","Replied","Interested","Qualified","Converted","Closed"] as const;
 const campaignStates=["Draft","Researching","Ready","Paused","Completed","Archived"] as const;
 const conversationStates=["New reply",...categories] as const;
@@ -33,7 +33,13 @@ async function mutate(a:Record<string,unknown>){
  case "suppress":{const address=email(),reason=required("reason");await db.suppressionRecord.upsert({where:{email:address},create:{email:address,reason},update:{reason}});break}
  case "settings":{await db.appSettings.update({where:{id:"local"},data:{companyName:required("companyName"),postalAddress:str("postalAddress"),website:str("website"),signature:str("signature"),countries:str("countries"),dailyLimit:z.coerce.number().int().min(1).max(50).parse(a.dailyLimit),notifications:a.notifications===true,defaultPortfolio:JSON.stringify(z.array(z.string()).default([]).parse(a.defaultPortfolio))}});break}
  case "read":await db.notification.updateMany({where:{read:false},data:{read:true}});break;
- case "backup":return "Backup saved to "+backup();
+ case "backup":{
+  if(process.env.VERCEL==="1" || !databaseUrl().startsWith("file:")){
+   throw Error("Local SQLite backups are disabled in hosted or PostgreSQL deployments. Use managed PostgreSQL backups and workspace exports.");
+  }
+  const {backup}=await import("../../../scripts/backup.mjs");
+  return "Backup saved to "+backup();
+ }
  default:throw Error("Unknown action.")
  }
  return "Saved."

@@ -16,6 +16,8 @@ export function GmailPoll() {
         if (controller.signal.aborted) return;
         if (!result.ok) {
           window.dispatchEvent(new CustomEvent("gmail-sync-status",{detail:data.error || "Gmail sync failed."}));
+        } else if (data.queued) {
+          window.dispatchEvent(new CustomEvent("gmail-sync-status",{detail:""}));
         } else {
           window.dispatchEvent(new CustomEvent("gmail-sync-status",{detail:""}));
           if (data.added) router.refresh();

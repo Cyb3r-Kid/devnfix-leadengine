@@ -367,3 +367,28 @@ model Deal {
   @@index([stage])
 }
 
+model ExecutionLease {
+  id String @id
+  owner String
+  expiresAt DateTime
+}
+
+model RateLimitBucket {
+  id String @id
+  count Int @default(0)
+  resetsAt DateTime
+}
+
+model BackgroundTask {
+  id String @id @default(uuid())
+  kind String
+  payload String @default("{}")
+  status String @default("Queued")
+  dedupeKey String? @unique
+  result String @default("")
+  error String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([status,createdAt])
+}
+

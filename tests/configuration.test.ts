@@ -28,4 +28,14 @@ describe("workspace configuration safety",()=>{
   expect(JSON.stringify(status)).not.toContain("hidden-client-secret");expect(JSON.stringify(status)).not.toContain("invalid-key");
   expect(status.productionIssues).toContain("VAULT_KEY must encode exactly 32 bytes");
  });
+ it("surfaces Vercel PostgreSQL requirement and OAuth callback URI cleanly",()=>{
+  vi.stubEnv("VERCEL","1");
+  vi.stubEnv("DATABASE_URL","file:./data/leadengine.db");
+  vi.stubEnv("APP_ORIGIN","https://workspace.example.org");
+  const status=configurationStatus();
+  expect(status.localBackupSupported).toBe(false);
+  expect(status.workerMode).toBe("external-worker");
+  expect(status.oauthCallbackUrl).toBe("https://workspace.example.org/api/google/callback");
+  expect(status.productionIssues).toContain("Vercel requires a PostgreSQL DATABASE_URL");
+ });
 });

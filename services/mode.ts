@@ -11,6 +11,9 @@ export function productionConfigurationIssues() {
     const url=new URL(process.env.APP_ORIGIN??"");
     if(url.protocol!=="https:"||url.origin!==process.env.APP_ORIGIN)throw Error();
   }catch{issues.push("APP_ORIGIN must be an HTTPS origin without a trailing slash")}
+  if(process.env.VERCEL==="1" && !/^postgres(?:ql)?:\/\//.test(process.env.DATABASE_URL??"")){
+    issues.push("Vercel requires a PostgreSQL DATABASE_URL");
+  }
   return issues;
 }
 export function assertLiveConfiguration() {

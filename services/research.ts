@@ -1,8 +1,8 @@
 import { Resolver } from "node:dns/promises";
 import { load } from "cheerio";
-import { chromium } from "playwright";
 import { z } from "zod";
 import { fetchPublicHtml, publicUrl } from "./public-web";
+import { withLease } from "./coordination";
 
 const roleMailbox = /^(hello|info|office|sales|contact|enquiries|inquiries|enquiry|inquiry|business|studio|reception|team|support)@/i;
 const unique = (items:string[]) => [...new Set(items.filter(Boolean))].slice(0,50);
@@ -53,6 +53,7 @@ async function inspectLinkNames(html:string) {
     return '<a href="#" aria-label="'+escape((a.attr("aria-label") ?? "").slice(0,256))+'">'+
       escape(clean(a.text() || a.find("img").first().attr("alt") || ""))+'</a>';
   }).get().join("\n");
+  const { chromium } = await import("playwright");
   const browser = await chromium.launch({headless:true, timeout:8000, chromiumSandbox:true});
   try {
     const context = await browser.newContext({offline:true, javaScriptEnabled:false, serviceWorkers:"block"});
@@ -75,12 +76,10 @@ async function lighthouse(url:string, key:string) {
   return {performance:score(result?.categories?.performance?.score), accessibility:score(result?.categories?.accessibility?.score)};
 }
 
-let running = false;
 export async function analyzeWebsite(raw:string) {
-  if (running) throw new Error("Another website audit is running. Try again after it finishes.");
-  running = true;
-  try {
+  return withLease("website-audit", async assertHeld => {
     const page = await fetchPublicHtml(raw);
+    assertHeld();
     const findings = inspectDocument(page.html,page.url);
     const limitations:string[] = [];
     const observations = [findings.imageCount + " images in source HTML; " + findings.imagesWithoutAlt + " lack an alt attribute."];
@@ -93,8 +92,9 @@ export async function analyzeWebsite(raw:string) {
       try { scores=await lighthouse(page.url, process.env.PAGESPEED_API_KEY); }
       catch { limitations.push("Google PageSpeed Insights did not return Lighthouse scores."); }
     } else limitations.push("Set PAGESPEED_API_KEY to measure mobile Lighthouse scores.");
+    assertHeld();
     return {url:page.url,status:page.status,...findings,...scores,observations,limitations,auditedAt:new Date().toISOString()};
-  } finally { running=false; }
+  }, 120_000, "Another website audit is running. Try again after it finishes.");
 }
 
 export async function verifyEmail(raw:string, key=process.env.HUNTER_API_KEY) {

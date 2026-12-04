@@ -1,0 +1,395 @@
+generator client {
+ provider = "prisma-client-js"
+ output = "../generated/postgresql"
+}
+datasource db {
+ provider = "postgresql"
+}
+model Workspace {
+id String @id @default(uuid())
+name String
+users User[]
+}
+
+model User {
+id String @id @default(uuid())
+workspaceId String
+workspace Workspace @relation(fields:[workspaceId],references:[id],onDelete:Cascade)
+email String @unique
+name String
+password String
+role String @default("Owner")
+sessions Session[]
+}
+
+model Session {
+id String @id
+userId String
+user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+expiresAt DateTime
+}
+
+model BusinessLead {
+id String @id @default(uuid())
+identity String @unique
+name String
+industry String @default("")
+country String @default("")
+city String @default("")
+website String @default("")
+notes String @default("")
+status String @default("New")
+archived Boolean @default(false)
+createdAt DateTime @default(now())
+contacts Contact[]
+sources LeadSource[]
+audits WebsiteAudit[]
+members CampaignLead[]
+consents ConsentRecord[]
+reminders FollowUp[]
+drafts EmailDraft[]
+sentEmails SentEmail[]
+conversations Conversation[]
+meetings Meeting[]
+deals Deal[]
+websiteStatus String @default("Unverified")
+score Int @default(0)
+@@index([archived,createdAt])
+}
+
+model Contact {
+id String @id @default(uuid())
+leadId String
+lead BusinessLead @relation(fields:[leadId],references:[id],onDelete:Cascade)
+email String @unique
+type String @default("Business")
+status String @default("Unverified")
+sourceUrl String @default("")
+method String @default("")
+provider String @default("")
+verifiedAt DateTime?
+createdAt DateTime @default(now())
+enrichments EnrichmentRecord[]
+}
+
+model LeadSource {
+id String @id @default(uuid())
+leadId String
+lead BusinessLead @relation(fields:[leadId],references:[id],onDelete:Cascade)
+method String
+url String
+createdAt DateTime @default(now())
+}
+
+model EnrichmentRecord {
+id String @id @default(uuid())
+contactId String
+contact Contact @relation(fields:[contactId],references:[id],onDelete:Cascade)
+result String
+provider String
+detail String
+createdAt DateTime @default(now())
+}
+
+model WebsiteAudit {
+id String @id @default(uuid())
+leadId String
+lead BusinessLead @relation(fields:[leadId],references:[id],onDelete:Cascade)
+result String
+createdAt DateTime @default(now())
+}
+
+model Niche {
+id String @id @default(uuid())
+name String @unique
+country String
+createdAt DateTime @default(now())
+}
+
+model Campaign {
+id String @id @default(uuid())
+name String
+industry String @default("")
+country String @default("")
+city String @default("")
+notes String @default("")
+target Int @default(50)
+templateId String?
+portfolioIds String @default("[]")
+status String @default("Draft")
+revision Int @default(1)
+approvedRevision Int?
+approvedBy String?
+approvedAt DateTime?
+jobs SendJob[]
+createdAt DateTime @default(now())
+members CampaignLead[]
+drafts EmailDraft[]
+sentEmails SentEmail[]
+conversations Conversation[]
+}
+
+model CampaignLead {
+campaignId String
+leadId String
+campaign Campaign @relation(fields:[campaignId],references:[id],onDelete:Cascade)
+lead BusinessLead @relation(fields:[leadId],references:[id],onDelete:Cascade)
+createdAt DateTime @default(now())
+@@id([campaignId,leadId])
+}
+
+model PortfolioProject {
+id String @id @default(uuid())
+name String
+url String @unique
+industry String @default("")
+description String @default("")
+technologies String @default("")
+thumbnail String @default("")
+services String @default("")
+tags String @default("")
+active Boolean @default(true)
+createdAt DateTime @default(now())
+}
+
+model GmailAccount {
+id String @id @default("local")
+email String
+token String
+historyId String?
+syncedAt DateTime?
+}
+
+model Conversation {
+id String @id @default(uuid())
+threadId String @unique
+leadId String?
+campaignId String?
+lead BusinessLead? @relation(fields:[leadId],references:[id],onDelete:SetNull)
+campaign Campaign? @relation(fields:[campaignId],references:[id],onDelete:SetNull)
+status String @default("New reply")
+subject String
+messages EmailMessage[]
+createdAt DateTime @default(now())
+}
+
+model EmailMessage {
+id String @id
+conversationId String
+conversation Conversation @relation(fields:[conversationId],references:[id],onDelete:Cascade)
+sender String
+recipient String
+subject String
+body String
+original String
+attachments String
+receivedAt DateTime
+@@index([receivedAt])
+}
+
+model SuppressionRecord {
+id String @id @default(uuid())
+email String @unique
+reason String
+createdAt DateTime @default(now())
+}
+
+model ConsentRecord {
+id String @id @default(uuid())
+leadId String
+lead BusinessLead @relation(fields:[leadId],references:[id],onDelete:Cascade)
+email String
+country String
+basis String
+evidence String
+createdAt DateTime @default(now())
+@@index([email])
+}
+
+model Notification {
+id String @id @default(uuid())
+title String
+body String @default("")
+read Boolean @default(false)
+createdAt DateTime @default(now())
+}
+
+model FollowUp {
+id String @id @default(uuid())
+leadId String
+lead BusinessLead @relation(fields:[leadId],references:[id],onDelete:Cascade)
+dueAt DateTime
+note String
+completed Boolean @default(false)
+createdAt DateTime @default(now())
+}
+
+model AuditLog {
+id String @id @default(uuid())
+action String
+entityId String @default("")
+detail String @default("")
+createdAt DateTime @default(now())
+@@index([entityId])
+}
+
+model AppSettings {
+id String @id @default("local")
+companyName String @default("")
+postalAddress String @default("")
+signature String @default("")
+countries String @default("")
+website String @default("")
+defaultPortfolio String @default("")
+dailyLimit Int @default(5)
+notifications Boolean @default(true)
+emergencyStop Boolean @default(false)
+}
+model EmailTemplate {
+  id        String   @id @default(uuid())
+  name      String
+  industry  String   @default("")
+  subject   String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model EmailDraft {
+  id         String         @id @default(uuid())
+  leadId     String
+  lead       BusinessLead   @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  campaignId String?
+  campaign   Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  input      String
+  revision   Int            @default(1)
+  status     String         @default("Draft")
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  versions   EmailVersion[]
+  jobs SendJob[]
+  @@index([status, updatedAt])
+}
+
+model EmailVersion {
+  id         String     @id @default(uuid())
+  draftId    String
+  draft      EmailDraft @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  revision   Int
+  payload    String
+  digest     String
+  createdAt  DateTime   @default(now())
+  approval   Approval?
+  sent       SentEmail?
+  @@unique([draftId, revision])
+}
+
+model Approval {
+  id        String       @id @default(uuid())
+  versionId String       @unique
+  version   EmailVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  reviewer  String
+  createdAt DateTime     @default(now())
+}
+
+model SentEmail {
+  id            String       @id @default(uuid())
+  versionId     String       @unique
+  version       EmailVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  leadId        String       @unique
+  lead          BusinessLead @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  campaignId    String?
+  campaign      Campaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  recipient     String       @unique
+  fromEmail     String
+  subject       String
+  body          String
+  rfcMessageId  String       @unique
+  gmailMessageId String?     @unique
+  gmailThreadId String?
+  status        String       @default("Sending")
+  sentAt        DateTime     @default(now())
+  detail        String       @default("")
+  recipients    OutreachRecipient[]
+  @@index([gmailThreadId])
+  @@index([sentAt])
+}
+
+model OutreachRecipient {
+  email  String    @id
+  sentId String
+  sent   SentEmail @relation(fields: [sentId], references: [id], onDelete: Restrict)
+}
+
+model SendJob {
+  id String @id @default(uuid())
+  campaignId String
+  campaign Campaign @relation(fields:[campaignId], references:[id], onDelete:Restrict)
+  draftId String
+  draft EmailDraft @relation(fields:[draftId],references:[id],onDelete:Restrict)
+  revision Int
+  digest String
+  campaignRevision Int
+  status String @default("Queued")
+  attempts Int @default(0)
+  detail String @default("")
+  nextAttemptAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([draftId,revision])
+  @@index([status,nextAttemptAt])
+}
+
+model Meeting {
+  id String @id @default(uuid())
+  leadId String
+  lead BusinessLead @relation(fields:[leadId],references:[id],onDelete:Cascade)
+  title String
+  startsAt DateTime
+  duration Int @default(30)
+  url String @default("")
+  notes String @default("")
+  status String @default("Scheduled")
+  createdAt DateTime @default(now())
+  @@index([startsAt])
+}
+
+model Deal {
+  id String @id @default(uuid())
+  leadId String
+  lead BusinessLead @relation(fields:[leadId],references:[id],onDelete:Restrict)
+  title String
+  stage String @default("Qualified")
+  value Float @default(0)
+  currency String @default("USD")
+  notes String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([stage])
+}
+
+model ExecutionLease {
+  id String @id
+  owner String
+  expiresAt DateTime
+}
+
+model RateLimitBucket {
+  id String @id
+  count Int @default(0)
+  resetsAt DateTime
+}
+
+model BackgroundTask {
+  id String @id @default(uuid())
+  kind String
+  payload String @default("{}")
+  status String @default("Queued")
+  dedupeKey String? @unique
+  result String @default("")
+  error String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([status,createdAt])
+}
+

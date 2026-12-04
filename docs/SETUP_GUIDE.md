@@ -59,13 +59,13 @@ Signed unsubscribe links work without a session. GET displays a confirmation; PO
 
 ## Background processing
 
-With the app running and `WORKER_SECRET` configured in both processes:
+With the database configured (`DATABASE_URL`) and `VAULT_KEY` set when in `production`:
 
 ```powershell
 npm run worker
 ```
 
-The worker calls `POST /api/worker` every minute with a bearer secret. A pass processes at most ten eligible jobs. Alternatively, configure your scheduler to POST the endpoint every minute with the same bearer header. Do not expose the secret in URLs. No jobs send before approval. Paused, cancelled, changed and emergency-stopped campaigns cannot proceed. Safe failures before reservation retry with exponential backoff up to three attempts, then become Blocked. Processing jobs left by a crash require manual investigation; they are not automatically reclaimed.
+`scripts/worker.ts` connects directly to the database (SQLite locally or PostgreSQL in production), claims queued `BackgroundTask` rows and processes up to ten eligible `SendJob` items per pass (`npm run worker:once` runs one pass and exits). When `VERCEL=1` or `BACKGROUND_TASKS=worker`, `POST /api/worker` (authenticated with `Authorization: Bearer WORKER_SECRET`) enqueues a `"queue"` `BackgroundTask` (`HTTP 202`) rather than executing inside a serverless HTTP request. Do not expose `WORKER_SECRET` in URLs. No jobs send before approval. Paused, cancelled, changed and emergency-stopped campaigns cannot proceed. Safe failures before reservation retry with exponential backoff up to three attempts, then become Blocked. Processing jobs left by a crash require manual investigation; they are not automatically reclaimed.
 
 ## Database migrations and backups
 
@@ -81,11 +81,12 @@ For a database created by an earlier session with exactly the original schema bu
 
 Local backups include the database and local vault file if present. An environment-based vault key must be backed up separately through your secret store. Protect backups as sensitive business data. Restore only while app and worker are stopped, using a verified backup; keep the matching vault key.
 
-## Verified deployment architecture
+## Verified deployment architectures
 
-Deploy this implementation as **one persistent Node service** on a VPS or a hosting service with a durable volume. Use the locked repository files and configure a persistent `data/` directory with private filesystem access. This is not a stateless Vercel deployment. PostgreSQL/Supabase Auth/RLS and a separate FastAPI service would need explicit implementation and migration before switching to that architecture.
+You can deploy either:
 
-On a Linux host with Node 24.7+ and the source checked out into `/srv/leadengine`:
+1. **Vercel + PostgreSQL + persistent worker (`scripts/worker.ts`)**: See [Vercel and worker deployment](VERCEL_DEPLOYMENT.md) for PostgreSQL migrations, safe SQLite-to-PostgreSQL data migration preserving existing IDs/accounts/`VAULT_KEY`, Gmail OAuth callback setup, and separate worker hosting.
+2. **Single persistent Node service on a VPS** with local SQLite (`data/`): On a Linux host with Node 24.7+ and the source checked out into `/srv/leadengine`:
 
 ```sh
 cd /srv/leadengine

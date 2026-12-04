@@ -1,5 +1,7 @@
 import {db} from "@/services/db";
 import {unsubscribeEmail} from "@/services/unsubscribe";
+export const runtime="nodejs";
+export const dynamic="force-dynamic";
 export async function POST(req:Request){
  try{
   const body=await req.text();if(body.length>2000)return new Response("Invalid unsubscribe request.",{status:400});

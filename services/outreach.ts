@@ -5,6 +5,7 @@ import { db } from "./db";
 import { digest, draftInput, eligibleCountry, renderMessage, type Message } from "./message";
 import { sendGmail, syncGmail } from "./gmail";
 import { demoMode, demoSender,liveSendingEnabled } from "./mode";
+import {withLease} from "./coordination";
 
 type Tx = Prisma.TransactionClient;
 export const MUTABLE = ["Draft","Reviewed","Approved"];
@@ -87,6 +88,10 @@ export async function reviewed(tx:Tx, data:{id:string;revision:number;digest:str
   return {draft,version,mail};
 }
 export async function runOutreach(data:Operation, reviewer:string, transport=sendGmail, synchronize=syncGmail) {
+  if(["send","test"].includes(data.action))return withLease("outreach-send",()=>runOutreachUnlocked(data,reviewer,transport,synchronize));
+  return runOutreachUnlocked(data,reviewer,transport,synchronize);
+}
+async function runOutreachUnlocked(data:Operation, reviewer:string, transport=sendGmail, synchronize=syncGmail) {
   if(["approve","send","test"].includes(data.action)){
     const owner=await db.user.findUnique({where:{id:reviewer}});
     check(owner?.role==="Owner","Owner permission required.");

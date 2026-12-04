@@ -5,6 +5,6 @@ import {resolve} from "node:path";
 mkdirSync("data",{recursive:true});
 const file=resolve("data","browser-"+crypto.randomUUID()+".db");
 const sql=new DatabaseSync(file);
-for(const migration of ["202612040001_baseline","202612040002_workflows","202612040003_queue_relation"])sql.exec(readFileSync(`prisma/migrations/${migration}/migration.sql`,"utf8"));
+for(const migration of ["202612040001_baseline","202612040002_workflows","202612040003_queue_relation","202612040004_serverless_coordination"])sql.exec(readFileSync(`prisma/migrations/${migration}/migration.sql`,"utf8"));
 sql.close();
 export default defineConfig({testDir:"tests/e2e",workers:1,timeout:180000,expect:{timeout:20000},use:{baseURL:"http://localhost:3100",timezoneId:"Asia/Kolkata",headless:true,channel:process.env.PLAYWRIGHT_CHANNEL,trace:"retain-on-failure"},webServer:{command:process.env.E2E_PRODUCTION?"npm start -- --port 3100":"npm run dev -- --port 3100",url:"http://localhost:3100",reuseExistingServer:false,timeout:120000,env:{TZ:"UTC",APP_MODE:"demo",APP_ORIGIN:"http://localhost:3100",DATABASE_URL:"file:"+file.replaceAll("\\","/")}}});

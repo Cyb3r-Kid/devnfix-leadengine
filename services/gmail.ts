@@ -2,12 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { db } from "./db";
 import { seal, open } from "./crypto";
 import {demoMode, assertLiveConfiguration} from "./mode";
+import { withLease, withLeaseWait } from "./coordination";
 import { classifyReply, encodeMessage, parseMessage, senderAddress, validState, type GmailMessage, type OutgoingMessage } from "./gmail-protocol";
 
 const api = "https://gmail.googleapis.com/gmail/v1/users/me";
 const scopes = ["gmail.readonly", "gmail.send"].map(scope => "https://www.googleapis.com/auth/" + scope);
 const accountId = "local";
-const redirectUri = () => (process.env.APP_ORIGIN || "http://localhost:3000") + "/api/google/callback";
+const redirectUri = () => (process.env.APP_ORIGIN || "http://localhost:3000").replace(/\/+$/, "") + "/api/google/callback";
 type Tokens = { access: string; refresh: string; expires: number };
 type Grant = { access_token: string; refresh_token?: string; expires_in: number; scope?: string };
 
@@ -37,6 +38,9 @@ async function grant(fields: Record<string, string>) {
 }
 export function beginGoogle(userId: string) {
   if(demoMode())throw new Error("Google connection is disabled in demo mode.");
+  if(process.env.VERCEL==="1" && !(process.env.APP_ORIGIN||"").startsWith("https://")){
+    throw new Error("Set APP_ORIGIN to your HTTPS Vercel domain before connecting Gmail.");
+  }
   const state = randomBytes(32).toString("base64url"), verifier = randomBytes(48).toString("base64url");
   const params = new URLSearchParams({ client_id: config().client_id, redirect_uri: redirectUri(), response_type: "code", scope: scopes.join(" "), access_type: "offline", prompt: "consent", state, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" });
   return { url: "https://accounts.google.com/o/oauth2/v2/auth?" + params, cookie: seal(JSON.stringify({ userId, state, verifier, expires: Date.now() + 600_000 })) };
@@ -62,21 +66,34 @@ export async function gmailStatus() {
   const account = await db.gmailAccount.findUnique({ where: { id: accountId } });
   return { configured: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET), connected: Boolean(account?.token), email: account?.email ?? "", syncedAt: account?.syncedAt ?? null };
 }
-let refreshing: Promise<void> | undefined;
-async function access(force = false) {
+async function readAccountTokens() {
   const account = await db.gmailAccount.findUnique({ where: { id: accountId } });
   if (!account?.token) throw new Error("Connect Gmail in Settings.");
-  const tokens = JSON.parse(open(account.token)) as Tokens;
-  if (!force && tokens.expires > Date.now() + 60_000) return { token: tokens.access, email: account.email };
-  refreshing ??= (async () => {
-    const auth = await grant({ refresh_token: tokens.refresh, grant_type: "refresh_token" });
-    const token = seal(JSON.stringify({ access: auth.access_token, refresh: auth.refresh_token || tokens.refresh, expires: Date.now() + auth.expires_in * 1000 }));
-    await db.gmailAccount.updateMany({ where: { id: accountId, token: account.token }, data: { token } });
-  })().finally(() => { refreshing = undefined; });
-  await refreshing;
-  const updated = await db.gmailAccount.findUniqueOrThrow({ where: { id: accountId } });
-  if (!updated.token) throw new Error("Gmail was disconnected.");
-  return { token: (JSON.parse(open(updated.token)) as Tokens).access, email: updated.email };
+  return { account, tokens: JSON.parse(open(account.token)) as Tokens };
+}
+async function access(force = false) {
+  const initial = await readAccountTokens();
+  if (!force && initial.tokens.expires > Date.now() + 60_000) {
+    return { token: initial.tokens.access, email: initial.account.email };
+  }
+  await withLeaseWait(
+    "gmail-refresh",
+    async () => {
+      const latest = await readAccountTokens();
+      if (latest.account.token !== initial.account.token && latest.tokens.expires > Date.now() + 60_000) {
+        return;
+      }
+      if (!force && latest.tokens.expires > Date.now() + 60_000) {
+        return;
+      }
+      const auth = await grant({ refresh_token: latest.tokens.refresh, grant_type: "refresh_token" });
+      const token = seal(JSON.stringify({ access: auth.access_token, refresh: auth.refresh_token || latest.tokens.refresh, expires: Date.now() + auth.expires_in * 1000 }));
+      await db.gmailAccount.updateMany({ where: { id: accountId, token: latest.account.token }, data: { token } });
+    },
+    { duration: 30_000, waitMs: 5000, busyMessage: "Gmail token refresh is in progress. Try again shortly." }
+  );
+  const updated = await readAccountTokens();
+  return { token: updated.tokens.access, email: updated.account.email };
 }
 async function get<T>(path: string) {
   const read = (token: string) => request<T>(api + path, { headers: { Authorization: "Bearer " + token } });
@@ -149,11 +166,12 @@ export async function saveIncoming(message: GmailMessage, owner: string) {
 
 interface IndexPage { messages?: { id: string }[]; nextPageToken?: string }
 interface HistoryPage { historyId: string; nextPageToken?: string; history?: { messagesAdded?: {message:{id:string}}[] }[] }
-async function synchronize() {
+async function synchronize(assertHeld: () => void) {
   const account = await db.gmailAccount.findUniqueOrThrow({ where: { id: accountId } });
   let cursor = account.historyId, page = "", added = 0;
   async function importIds(ids: string[]) {
     for (const id of new Set(ids)) {
+      assertHeld();
       if (await db.emailMessage.findUnique({ where: { id }, select: { id: true } })) continue;
       let msg: GmailMessage;
       try { msg = await get<GmailMessage>("/messages/" + encodeURIComponent(id) + "?format=full"); }
@@ -164,6 +182,7 @@ async function synchronize() {
   if (cursor) {
     try {
       do {
+        assertHeld();
         const query = new URLSearchParams({ startHistoryId: account.historyId!, historyTypes: "messageAdded", maxResults: "100" });
         if (page) query.set("pageToken", page);
         const result = await get<HistoryPage>("/history?" + query);
@@ -180,6 +199,7 @@ async function synchronize() {
     cursor = (await get<{ historyId: string }>("/profile")).historyId;
     const since = account.syncedAt ? "after:" + Math.floor(account.syncedAt.getTime() / 1000 - 86400) : "newer_than:30d";
     do {
+      assertHeld();
       const query = new URLSearchParams({ q: since + " -in:sent -in:drafts", maxResults: "100" });
       if (page) query.set("pageToken", page);
       const result = await get<IndexPage>("/messages?" + query);
@@ -187,12 +207,11 @@ async function synchronize() {
       page = result.nextPageToken || "";
     } while (page);
   }
+  assertHeld();
   await db.gmailAccount.updateMany({ where: { id: accountId, email: account.email, historyId: account.historyId, token: { not: "" } }, data: { historyId: cursor, syncedAt: new Date() } });
   return { added };
 }
-let running: ReturnType<typeof synchronize> | undefined;
 export function syncGmail() {
   if(demoMode())return Promise.resolve({added:0,demo:true});
-  running ??= synchronize().finally(() => { running = undefined; });
-  return running;
+  return withLease("gmail-sync", assertHeld => synchronize(assertHeld), 120_000, "Gmail synchronization is already running. Try again shortly.");
 }

@@ -3,6 +3,7 @@ import {db} from "./db";
 import {digest,draftInput} from "./message";
 import {runOutreach, OutreachError, reviewed, eligibility} from "./outreach";
 import {demoMode,liveSendingEnabled} from "./mode";
+import {LeaseBusyError, withLease} from "./coordination";
 
 export async function invalidateCampaign(tx:Prisma.TransactionClient,id:string){
   await tx.campaign.update({where:{id},data:{revision:{increment:1},approvedRevision:null,approvedBy:null,approvedAt:null,status:"Draft"}});
@@ -55,26 +56,38 @@ export async function processQueue(){
  const owner=await db.user.findFirst({where:{role:"Owner"}});
  if(!owner)throw new OutreachError("Owner account required.");
  if(!demoMode()&&!liveSendingEnabled())return {processed:0,results:[],reason:"Live email sending is disabled."};
- const jobs=await db.sendJob.findMany({where:{status:{in:["Queued","Retry"]},nextAttemptAt:{lte:new Date()}},orderBy:{createdAt:"asc"},take:10});
- const results=[];
- for(const job of jobs){
-  const settings=await db.appSettings.findUnique({where:{id:"local"}});
-  if(settings?.emergencyStop)break;
-  const campaign=await db.campaign.findUniqueOrThrow({where:{id:job.campaignId}});
-  if(campaign.status!=="Active" || campaign.approvedRevision!==job.campaignRevision || campaign.revision!==job.campaignRevision)continue;
-  const claimed=await db.sendJob.updateMany({where:{id:job.id,status:{in:["Queued","Retry"]}},data:{status:"Processing",attempts:{increment:1}}});
-  if(!claimed.count)continue;
-  try{
-   const result=await runOutreach({action:"send",id:job.draftId,revision:job.revision,digest:job.digest},owner.id);
-   await db.sendJob.update({where:{id:job.id},data:{status:result && "status" in result ? String(result.status):"Sent",detail:""}});
-   results.push({id:job.id,status:"Processed"});
-  }catch(error){
-   const reservation=await db.sentEmail.findFirst({where:{version:{draftId:job.draftId}}});
-   const detail=error instanceof OutreachError?error.message:"Gmail or database unavailable; check connection.";
-   const status=reservation?"Review required":job.attempts>=2?"Blocked":"Retry";
-   await db.sendJob.update({where:{id:job.id},data:{status,detail,nextAttemptAt:new Date(Date.now()+60000*2**job.attempts)}});
-   results.push({id:job.id,status});
-  }
+ try{
+  return await withLease("queue-process", async assertHeld => {
+   const jobs=await db.sendJob.findMany({where:{status:{in:["Queued","Retry"]},nextAttemptAt:{lte:new Date()}},orderBy:{createdAt:"asc"},take:10});
+   const results=[];
+   for(const job of jobs){
+    assertHeld();
+    const settings=await db.appSettings.findUnique({where:{id:"local"}});
+    if(settings?.emergencyStop)break;
+    const campaign=await db.campaign.findUniqueOrThrow({where:{id:job.campaignId}});
+    if(campaign.status!=="Active" || campaign.approvedRevision!==job.campaignRevision || campaign.revision!==job.campaignRevision)continue;
+    const claimed=await db.sendJob.updateMany({where:{id:job.id,status:{in:["Queued","Retry"]}},data:{status:"Processing",attempts:{increment:1}}});
+    if(!claimed.count)continue;
+    try{
+     const result=await runOutreach({action:"send",id:job.draftId,revision:job.revision,digest:job.digest},owner.id);
+     await db.sendJob.update({where:{id:job.id},data:{status:result && "status" in result ? String(result.status):"Sent",detail:""}});
+     results.push({id:job.id,status:"Processed"});
+    }catch(error){
+     if(error instanceof LeaseBusyError){
+      await db.sendJob.update({where:{id:job.id},data:{status:job.status,attempts:job.attempts}});
+      break;
+     }
+     const reservation=await db.sentEmail.findFirst({where:{version:{draftId:job.draftId}}});
+     const detail=error instanceof OutreachError?error.message:"Gmail or database unavailable; check connection.";
+     const status=reservation?"Review required":job.attempts>=2?"Blocked":"Retry";
+     await db.sendJob.update({where:{id:job.id},data:{status,detail,nextAttemptAt:new Date(Date.now()+60000*2**job.attempts)}});
+     results.push({id:job.id,status});
+    }
+   }
+   return {processed:results.length,results};
+  }, 120_000, "Queue processing is already running.");
+ }catch(error){
+  if(error instanceof LeaseBusyError)return {processed:0,results:[],reason:error.message};
+  throw error;
  }
- return {processed:results.length,results};
 }

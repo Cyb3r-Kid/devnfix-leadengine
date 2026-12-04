@@ -4,7 +4,7 @@ All workspace reads require a valid `lead_session` HttpOnly cookie. Mutation rou
 
 ## Session
 
-`POST /api/session` uses form data: `mode=setup|login|logout`, `email`, `password`, and setup-only `name`. Live first-owner setup also requires `setupToken`. Only the first account can self-register. Login sessions last twelve hours. Passwords use Argon2id; session tokens are stored as SHA-256 digests. Failed authentication is rate limited per process and redirects to the login form with a safe error.
+`POST /api/session` uses form data: `mode=setup|login|logout`, `email`, `password`, and setup-only `name`. Live first-owner setup also requires `setupToken`. Only the first account can self-register. Login sessions last twelve hours. Passwords use Argon2id; session tokens are stored as SHA-256 digests. Failed authentication is rate limited in the database (`RateLimitBucket`, 10 attempts per 10 minutes per email digest) and redirects to the login form with a safe error.
 
 ## Workspace and CRM
 
@@ -32,7 +32,7 @@ All workspace reads require a valid `lead_session` HttpOnly cookie. Mutation rou
 | `portfolio` | optional `id`, `name,url,industry,description,technologies,tags,services,thumbnail,active` |
 | `deletePortfolio` | `id,confirm` exact project name |
 | `read` | mark notifications read |
-| `backup` | create local database backup |
+| `backup` | create local SQLite database backup (disabled on Vercel and PostgreSQL deployments) |
 
 Successful mutations return `{result}`; validation/business-rule errors return `{error}` and HTTP 400. Same-origin/owner failures return 403. Reads without a session return 401. Oversized bodies are rejected. Prisma and provider internals are not returned as errors.
 
@@ -49,7 +49,7 @@ Successful mutations return `{result}`; validation/business-rule errors return `
 - `verify`: `contactId`; stores DNS/provider findings and provenance. MX routing alone stays Unknown.
 - `csv`, `saveNiche`, `campaign`, `suggest`: import or niche helpers retained from the original implementation.
 
-Provider operations are limited to twelve per minute per owner/process. Missing optional credentials produce a clear error or a documented rule-based fallback, never simulated provider success.
+Provider operations are limited in the database (`RateLimitBucket`) to twelve per minute per owner. Missing optional credentials produce a clear error or a documented rule-based fallback, never simulated provider success. When `VERCEL=1` or `BACKGROUND_TASKS=worker`, `discover`, `audit`, `verify`, and `suggest` enqueue a `BackgroundTask` (`HTTP 202` `{queued: true, taskId}`) for the worker instead of blocking the HTTP request.
 
 ## Email Studio and immutable versions
 
@@ -87,7 +87,9 @@ Production `send` and `test` also require `EMAIL_SENDING_ENABLED=true`. The defa
 | `analyze` | conversation `id`; structured category, requirements, service, explicit budget/timeline/availability and next action; suggestions do not send or commit |
 | `demoReply` | lead `id,body`; available only in demo, clearly labels the conversation and processes opt-outs |
 
-`POST /api/worker` uses `Authorization: Bearer WORKER_SECRET` (at least 32 characters). No browser session is needed. Wrong/missing credentials return 401. Jobs are claimed conditionally to prevent concurrent duplicate processing. Retries happen only before reservation; blocked and crash-left Processing jobs require owner investigation.
+`POST /api/worker` uses `Authorization: Bearer WORKER_SECRET` (at least 32 characters). No browser session is needed. Wrong/missing credentials return 401. When `VERCEL=1` or `BACKGROUND_TASKS=worker`, `POST /api/worker` enqueues a `"queue"` `BackgroundTask` (`HTTP 202`); otherwise it runs one queue pass. Jobs are claimed conditionally and coordinated with database leases (`ExecutionLease`) to prevent concurrent duplicate processing. Retries happen only before reservation; blocked and crash-left Processing jobs require owner investigation.
+
+`GET /api/tasks?id=TASK_ID` (or `GET /api/tasks` for recent tasks) requires a valid session and returns the current `BackgroundTask` status (`Queued`, `Processing`, `Completed`, `Failed`), parsed result, and safe error message.
 
 ## Gmail and inbox
 

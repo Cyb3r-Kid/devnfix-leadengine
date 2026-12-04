@@ -3,6 +3,8 @@ import { assertOrigin, requireUser, requireOwner } from "../../../services/auth"
 import {categories} from "../../../services/intelligence";
 import { db } from "../../../services/db";
 import { senderAddress } from "../../../services/gmail-protocol";
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const statuses:readonly string[] = ["New reply",...categories];
 export async function GET() {

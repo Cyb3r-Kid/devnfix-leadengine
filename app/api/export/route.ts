@@ -1,6 +1,8 @@
 import {requireUser} from "../../../services/auth";
 import {db} from "../../../services/db";
 import {csvCell} from "../../../services/prospects";
+export const runtime="nodejs";
+export const dynamic="force-dynamic";
 export async function GET(req:Request){try{await requireUser()}catch{return new Response("Sign in required",{status:401})}const kind=new URL(req.url).searchParams.get("kind");let content:string;
  if(kind==="campaigns")content=JSON.stringify(await db.campaign.findMany({include:{members:true,sentEmails:true}}),null,2);
  else if(kind==="conversations")content=JSON.stringify(await db.conversation.findMany({include:{messages:true}}),null,2);

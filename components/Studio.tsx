@@ -2,6 +2,7 @@
 
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {DraftInput,Message,Project} from "../services/message";
+import {readApiResult} from "../services/task-client";
 import { FilePenLine, Mail, CheckCheck, Save, Eye, Plus, Send, Copy, Bold, Italic, List, ShieldCheck } from "lucide-react";
 import "./studio.css";
 
@@ -55,7 +56,7 @@ export function Studio({queue=false}:{queue?:boolean}){
   useEffect(()=>{const controller=new AbortController();fetch("/api/outreach",{cache:"no-store",signal:controller.signal}).then(async res=>{if(!res.ok)throw Error("Could not load Email Studio. Sign in and retry.");const data:Store=await res.json();if(controller.signal.aborted)return;setDb(data);first.current=false;const lead=data.leads.find(l=>l.id===new URLSearchParams(window.location.search).get("leadId"));setInput({...initial,leadId:lead?.id||"",to:lead?.contacts[0]?.email||"",signature:data.signature,portfolioIds:parseIds(data.defaultPortfolio)})}).catch(e=>{if(!controller.signal.aborted)setError(e.message)});return ()=>controller.abort()},[]);
   async function api<T>(data:unknown):Promise<T>{
     const res=await fetch("/api/outreach",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});
-    const result=await res.json();if(!res.ok)throw Error(result.error||"Operation failed.");return result;
+    return readApiResult<T>(res);
   }
   async function run(fn:()=>Promise<void>){
     setError("");setNotice("");setPending(true);
@@ -86,8 +87,12 @@ export function Studio({queue=false}:{queue?:boolean}){
     }else setNotice("Draft saved.");
   }
   async function action(kind:"approve"|"reject"|"send"|"test"){
-    await api({action:kind,...edit,digest:version?.digest,acknowledged:ack});
+    const res=await api<Record<string,unknown>>({action:kind,...edit,digest:version?.digest,acknowledged:ack});
     const data=await reload(),draft=data.drafts.find(d=>d.id===edit?.id);if(draft)loadDraft(draft);
+    if(res && res.queued && !res.status && res.test!==true){
+      setNotice(typeof res.message==="string"?res.message:"Queued for background worker. Refresh Sending queue shortly.");
+      return;
+    }
     setNotice({approve:"This version is approved.",reject:"Draft rejected.",send:db?.demo?"Demo email simulated; no email sent.":"Gmail accepted this email.",test:db?.demo?"Demo test simulated; no email sent.":"Test sent to your connected mailbox."}[kind]);
   }
   const message:Message|null=version?JSON.parse(version.payload):null;
