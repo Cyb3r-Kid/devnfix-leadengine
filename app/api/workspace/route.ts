@@ -5,7 +5,7 @@ import {workspaceData} from "../../../services/workspace";
 import {invalidateCampaign} from "../../../services/campaigns";
 import {categories} from "../../../services/intelligence";
 import {db,databaseUrl} from "../../../services/db";
-import {importCsv,saveLead,leadInput,url} from "../../../services/prospects";
+import {importCsv,saveLead,leadInput,url,websiteStatuses} from "../../../services/prospects";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const states=["New","Missing contact","Researching","Contacted","Replied","Interested","Qualified","Converted","Closed"] as const;
@@ -19,7 +19,7 @@ async function mutate(a:Record<string,unknown>){
  switch(a.action){
  case "prospect":{const input=leadInput.parse({...a,method:"Manual"});return (await db.$transaction(t=>saveLead(t,input))).id}
  case "csv":return "Imported "+await importCsv(required("csv",500000))+" rows.";
- case "leadEdit":{const p=leadInput.parse({...a,email:""});const {identity}=await import("../../../services/prospects");await db.businessLead.update({where:{id},data:{name:p.name,website:p.website,identity:identity(p),industry:p.industry,country:p.country,city:p.city,notes:str("notes"),status:z.enum(states).parse(a.status),websiteStatus:z.enum(["Unverified","Official website","No verified website"]).parse(a.websiteStatus??"Unverified"),score:z.coerce.number().int().min(0).max(100).parse(a.score??0)}});break}
+ case "leadEdit":{const p=leadInput.parse({...a,email:""});const {identity}=await import("../../../services/prospects");await db.businessLead.update({where:{id},data:{name:p.name,website:p.website,identity:identity(p),industry:p.industry,country:p.country,city:p.city,notes:str("notes"),status:z.enum(states).parse(a.status),websiteStatus:z.enum(websiteStatuses).parse(a.websiteStatus??"Unverified"),score:z.coerce.number().int().min(0).max(100).parse(a.score??0)}});break}
  case "archive":{await db.businessLead.updateMany({where:{id:{in:z.array(z.string()).min(1).max(500).parse(a.ids)}},data:{archived:a.archived===true}});break}
  case "deleteLead":{const lead=await db.businessLead.findUniqueOrThrow({where:{id},include:{_count:{select:{drafts:true,sentEmails:true,conversations:true}}}});if(!lead.archived||lead.name!==str("confirm")||Object.values(lead._count).some(Boolean))throw Error("Archive first, confirm the exact name, and retain prospects with correspondence.");await db.businessLead.delete({where:{id}});break}
  case "contact":{const address=email(),contactId=str("contactId");const p={email:address,type:z.enum(["Business","Personal"]).parse(a.type),sourceUrl:required("sourceUrl",2048),method:"Manual",status:"Unverified",verifiedAt:null,provider:""};await db.$transaction(async t=>{if(contactId){const old=await t.contact.findFirstOrThrow({where:{id:contactId,leadId:id}});await t.auditLog.create({data:{action:"Contact corrected",entityId:id,detail:old.email+" → "+address}});await t.contact.update({where:{id:contactId},data:p})}else await t.contact.create({data:{...p,leadId:id}});await t.businessLead.updateMany({where:{id,status:"Missing contact"},data:{status:"New"}})});break}

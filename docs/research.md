@@ -2,11 +2,13 @@
 
 ## Business discovery
 
-Configure `TAVILY_API_KEY` (server-side only; never expose it in `NEXT_PUBLIC_` variables) for Tavily Search API access permitting your intended storage and use. The server calls `POST https://api.tavily.com/search` with `Authorization: Bearer` authentication. Run searches with an industry/category and a target country; city, optional business name, and result target (1–100, fetched in Tavily batches of up to 20) refine the search.
+Configure `TAVILY_API_KEY` (server-side only; never expose it in `NEXT_PUBLIC_` variables) for Tavily Search API access permitting your intended storage and use. The server calls `POST https://api.tavily.com/search` with `Authorization: Bearer` authentication. Searches support single or comma-separated multiple countries and cities alongside industry/category, optional business name, and target count (`1–100`, fetched in Tavily batches of up to `20`).
 
-Search results represent unverified candidate websites with original result URLs and available snippet details—they never invent contact email addresses or mark websites as official automatically. Check the original source URL and confirm business identity, official website, and location before approving or saving a prospect. Industry and location on a search candidate come from the query. Duplicate domains and common social/directory sites are filtered out. CSV import and manual entry continue to work offline. [Tavily Search API documentation](https://docs.tavily.com)
+For each business found across public directories, trade/chamber listings, and public profiles, discovery checks for an official website before classifying `websiteStatus` (`Website found`, `No website found`, or `Uncertain`). A single directory listing lacking a website never causes an automatic `No website found` claim; incomplete or ambiguous checks stay `Uncertain`.
 
-Site coverage, licensing, and API quotas affect the returned candidate count. Missing credentials, provider rate limits, or upstream errors fail the request clearly.
+Public business email discovery checks public source content and robots-compliant listing pages for role-based business email addresses backed by a source URL and excerpt (`Discovered`, `Unverified`, or `Verified` states—never invented, guessed, or collected from private personal accounts). Only candidates verified as `No website found` with an evidence-backed public business email qualify as `Qualified` and rank first. CSV import and manual entry remain available offline. [Tavily Search API documentation](https://docs.tavily.com)
+
+Site coverage, robots policies, licensing, and API quotas affect the returned candidate count. Missing credentials, provider rate limits, or upstream errors fail the request clearly.
 
 ## Website audits
 

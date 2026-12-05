@@ -85,6 +85,31 @@ test("owner completes the prospect-to-campaign workflow and all pages load",asyn
  const localIso=await page.evaluate(()=>new Date("2027-01-15T09:30").toISOString());
  const withFollowup=await (await page.request.get("/api/workspace")).json();
  expect(withFollowup.leads[0].reminders.find((f:{note:string})=>f.note==="Timezone verification").dueAt).toBe(localIso);
+ await page.getByRole("link",{name:"Discovery",exact:true}).click();
+ await expect(page.getByLabel("Country or countries (comma-separated)")).toBeVisible();
+ await expect(page.getByText(/Configure TAVILY_API_KEY for online discovery/)).toBeVisible();
+ await api({
+  action:"saveCandidate",
+  candidate:{
+   name:"Bergen Woodcraft",
+   industry:"Joinery",
+   country:"Norway",
+   city:"Bergen",
+   website:"",
+   websiteStatus:"No website found",
+   websiteEvidence:"Verified public directories; no official website found.",
+   publicEmail:"hello@bergenwood.example",
+   emailVerificationStatus:"Discovered",
+   emailSourceUrl:"https://directory.example/bergen-woodcraft",
+   emailEvidence:"Public contact hello@bergenwood.example listed on directory.",
+   sourceUrl:"https://directory.example/bergen-woodcraft",
+   sourceUrls:["https://directory.example/bergen-woodcraft"],
+  },
+ },"research");
+ await page.getByRole("link",{name:"Prospects",exact:true}).click();
+ await page.getByLabel("Filter website").selectOption("No website found");
+ await expect(page.getByRole("cell",{name:/Bergen Woodcraft/})).toBeVisible();
+ await expect(page.getByRole("cell",{name:/hello@bergenwood\.example/})).toBeVisible();
  await page.getByRole("link",{name:"Analytics",exact:true}).click();
  await expect(page.getByRole("heading",{name:"Revenue by currency",exact:true})).toBeVisible();
  await page.screenshot({path:"test-results/desktop-analytics.png",fullPage:true});

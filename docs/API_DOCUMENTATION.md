@@ -42,14 +42,14 @@ Successful mutations return `{result}`; validation/business-rule errors return `
 
 `POST /api/research` supports:
 
-- `discover`: `industry,country,target` (1–100), optional `city,businessName`; returns sourced candidate sites (with `sourceUrl` and available `summary` details) from the configured Tavily Search provider (`TAVILY_API_KEY`).
-- `saveCandidate`: `candidate` with lead fields; owner-reviewed search candidates never have invented email addresses and keep `websiteStatus` as `Unverified`.
+- `discover`: `industry,country` (supports comma-separated international markets), `target` (1–100), optional `city,businessName`; queries Tavily (`TAVILY_API_KEY`), verifies official websites vs directories/social listings (`Website found`, `No website found`, `Uncertain`), extracts evidence-backed public business role emails with syntax/DNS routing status, and ranks `Qualified` (`No website found` + supported public email) first.
+- `saveCandidate`: `candidate` with lead, `websiteStatus`, source URLs, and evidence-backed discovered email; saves qualified or reviewed prospects without inventing contacts or bypassing contact verification.
 - `audit`: `leadId`; stores measured website findings and explicit limitations.
 - `contact`: `leadId,auditId,email`; accepts only an address actually recorded in that audit.
 - `verify`: `contactId`; stores DNS/provider findings and provenance. MX routing alone stays Unknown.
 - `csv`, `saveNiche`, `campaign`, `suggest`: import or niche helpers retained from the original implementation.
 
-Provider operations are limited in the database (`RateLimitBucket`) to twelve per minute per owner. Missing optional credentials produce a clear error or a documented rule-based fallback, never simulated provider success. When `VERCEL=1` or `BACKGROUND_TASKS=worker`, `discover`, `audit`, `verify`, and `suggest` enqueue a `BackgroundTask` (`HTTP 202` `{queued: true, taskId}`) for the worker instead of blocking the HTTP request.
+Provider operations are limited in the database (`RateLimitBucket`) to twelve per minute per owner (and discovery searches are additionally capped at eight per minute per owner). Missing optional credentials produce a clear error or a documented rule-based fallback, never simulated provider success. When `VERCEL=1` or `BACKGROUND_TASKS=worker`, `discover`, `audit`, `verify`, and `suggest` enqueue a `BackgroundTask` (`HTTP 202` `{queued: true, taskId}`) for the worker instead of blocking the HTTP request.
 
 ## Email Studio and immutable versions
 

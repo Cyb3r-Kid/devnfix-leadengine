@@ -209,9 +209,85 @@ describe("serverless coordination and deployment safety", () => {
     );
     expect(saveRes.status).toBe(200);
     const savedLead = await db.businessLead.findFirstOrThrow({ include: { contacts: true, sources: true } });
-    expect(savedLead.websiteStatus).toBe("Unverified");
+    expect(savedLead.websiteStatus).toBe("Website found");
     expect(savedLead.contacts).toHaveLength(0);
     expect(savedLead.sources[0]?.method).toBe("Tavily Search");
+
+    // Save a qualified No-website + evidence-backed discovered public email prospect.
+    const qualifiedCandidate = {
+      name: "Oslo Joinery Works",
+      industry: "Joinery",
+      country: "Norway",
+      city: "Oslo",
+      website: "",
+      websiteStatus: "No website found" as const,
+      websiteEvidence: "Only directory profiles found across public sources.",
+      publicEmail: "contact@oslojoinery.example",
+      emailVerificationStatus: "Verified" as const, // Verify server never trusts client Valid promotion.
+      emailSourceUrl: "https://www.yellowpages.example/oslo-joinery",
+      emailEvidence: "Listed under Oslo Joinery Works contact@oslojoinery.example",
+      sourceUrl: "https://www.yellowpages.example/oslo-joinery",
+      sourceUrls: [
+        "https://www.yellowpages.example/oslo-joinery",
+        "https://www.hotfrog.example/oslo-joinery",
+      ],
+      summary: "Custom cabinet makers in Oslo.",
+    };
+    const saveQualified = await POST(
+      new Request("http://localhost:3000/api/research", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000", host: "localhost:3000", "content-type": "application/json" },
+        body: JSON.stringify({ action: "saveCandidate", candidate: qualifiedCandidate }),
+      })
+    );
+    expect(saveQualified.status).toBe(200);
+    const qualifiedLead = await db.businessLead.findFirstOrThrow({
+      where: { name: "Oslo Joinery Works" },
+      include: { contacts: { include: { enrichments: true } }, sources: true },
+    });
+    expect(qualifiedLead.website).toBe("");
+    expect(qualifiedLead.websiteStatus).toBe("No website found");
+    expect(qualifiedLead.score).toBe(80);
+    expect(qualifiedLead.contacts[0]).toMatchObject({
+      email: "contact@oslojoinery.example",
+      type: "Business role",
+      status: "Discovered",
+      sourceUrl: "https://www.yellowpages.example/oslo-joinery",
+    });
+    expect(qualifiedLead.contacts[0].enrichments[0].detail).toContain("contact@oslojoinery.example");
+    expect(qualifiedLead.sources).toHaveLength(2);
+
+    // Duplicate email contact cannot be linked to a second business.
+    const dupEmailRes = await POST(
+      new Request("http://localhost:3000/api/research", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000", host: "localhost:3000", "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "saveCandidate",
+          candidate: { ...qualifiedCandidate, name: "Different Joinery", city: "Bergen" },
+        }),
+      })
+    );
+    expect(dupEmailRes.status).toBe(400);
+    expect((await dupEmailRes.json()).error).toContain("already belongs");
+
+    // Unsupported email without evidence/source cannot be saved.
+    const unsupportedRes = await POST(
+      new Request("http://localhost:3000/api/research", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000", host: "localhost:3000", "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "saveCandidate",
+          candidate: {
+            ...qualifiedCandidate,
+            name: "Unsupported Studio",
+            publicEmail: "info@unsupported.example",
+            emailEvidence: "",
+          },
+        }),
+      })
+    );
+    expect(unsupportedRes.status).toBe(400);
 
     for (let i = 0; i < 7; i++) {
       expect((await discoverReq()).status).toBe(200);

@@ -1,13 +1,33 @@
 import {z} from "zod";
 import {db} from "./db";
-import {discoverBusinesses,suggestNiche} from "./discovery";
-import {importCsv,leadInput,saveLead} from "./prospects";
+import {discoverBusinesses,isAcceptablePublicBusinessEmail,suggestNiche} from "./discovery";
+import {importCsv,leadInput,saveLead,url} from "./prospects";
 import {analyzeWebsite,verifyEmail} from "./research";
 const field = z.string().trim().min(1).max(150);
+const marketListField = z.string().trim().min(1).max(300);
+const optionalMarketList = z.string().trim().max(300).optional();
 const optionalField = z.string().trim().max(150).optional();
+const discoveryCandidateInput = z.object({
+  name: z.string().trim().min(1).max(200),
+  industry: z.string().trim().max(200).default(""),
+  country: z.string().trim().max(200).default(""),
+  city: z.string().trim().max(200).default(""),
+  website: z.union([url, z.literal("")]).default(""),
+  websiteStatus: z.enum(["Unverified","No website found","No verified website","Website found","Official website","Uncertain"]).default("Unverified"),
+  websiteEvidence: z.string().trim().max(1000).default(""),
+  publicEmail: z.union([z.email(), z.literal("")]).default(""),
+  email: z.union([z.email(), z.literal("")]).default(""),
+  emailVerificationStatus: z.enum(["Discovered","Unverified","Verified","Invalid","None"]).default("None"),
+  emailSourceUrl: z.union([url, z.literal("")]).default(""),
+  emailEvidence: z.string().trim().max(1000).default(""),
+  sourceUrl: z.union([url, z.literal("")]).default(""),
+  sourceUrls: z.array(url).max(20).default([]),
+  summary: z.string().trim().max(1000).default(""),
+  method: z.string().trim().max(200).default("Tavily Search"),
+});
 export const researchCommands = z.discriminatedUnion("action", [
-  z.object({action:z.literal("discover"),industry:field,country:field,city:optionalField,businessName:optionalField,target:z.coerce.number().int().min(1).max(100)}),
-  z.object({action:z.literal("saveCandidate"),candidate:leadInput}),
+  z.object({action:z.literal("discover"),industry:field,country:marketListField,city:optionalMarketList,businessName:optionalField,target:z.coerce.number().int().min(1).max(100)}),
+  z.object({action:z.literal("saveCandidate"),candidate:discoveryCandidateInput}),
   z.object({action:z.literal("csv"),csv:z.string().min(1).max(1_000_000)}),
   z.object({action:z.literal("audit"),leadId:field}),
   z.object({action:z.literal("contact"),leadId:field,auditId:field,email:z.email().max(254)}),
@@ -25,10 +45,39 @@ export async function runResearch(input:z.infer<typeof researchCommands>){
         return ({candidates});
       }
       case "saveCandidate": {
-        const candidate={...input.candidate,email:"",method:"Tavily Search"};
+        const raw=input.candidate;
+        const email=(raw.publicEmail||raw.email||"").trim().toLowerCase();
+        const emailSourceUrl=raw.emailSourceUrl||raw.sourceUrl||raw.sourceUrls[0]||"";
+        if(email){
+          if(raw.emailVerificationStatus==="Invalid")throw new InputError("Invalid email addresses cannot be saved as qualified contacts.");
+          if(!emailSourceUrl || !raw.emailEvidence || !isAcceptablePublicBusinessEmail(email)){
+            throw new InputError("Discovered emails require a valid public business address, source URL, and evidence.");
+          }
+        }
+        const websiteStatus=raw.websiteStatus;
+        const website=["Website found","Official website"].includes(websiteStatus)?raw.website:"";
+        const notes=[raw.websiteEvidence,email && raw.emailEvidence ? "Email evidence: "+raw.emailEvidence : "",raw.summary].filter(Boolean).join(" | ").slice(0,5000);
+        const extraSources=raw.sourceUrls.map(u=>({method:"Tavily Search",url:u}));
+        const candidate=leadInput.parse({
+          name:raw.name,
+          industry:raw.industry,
+          country:raw.country,
+          city:raw.city,
+          website,
+          websiteStatus,
+          notes,
+          email,
+          // Never allow client submissions to skip verification and claim Valid status.
+          emailStatus:email ? (raw.emailVerificationStatus==="Unverified" ? "Unverified" : "Discovered") : "Unverified",
+          emailType:email ? "Business role" : "Business",
+          emailEvidence:email ? raw.emailEvidence : "",
+          sourceUrl:emailSourceUrl || raw.sourceUrl || raw.sourceUrls[0] || "",
+          method:"Tavily Search",
+          extraSources,
+        });
         const lead=await db.$transaction(async t=>{
           const saved=await saveLead(t,candidate);
-          await t.auditLog.create({data:{action:"Search candidate reviewed",entityId:saved.id}});
+          await t.auditLog.create({data:{action:"Search candidate reviewed",entityId:saved.id,detail:(websiteStatus+(email?" · "+email:"")).slice(0,500)}});
           return saved;
         });
         return ({message:"Saved "+lead.name+" to Prospects."});
